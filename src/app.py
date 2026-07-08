@@ -8,8 +8,10 @@ for extracurricular activities at Mergington High School.
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+import json
 import os
 from pathlib import Path
+from typing import Any, Dict
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -19,64 +21,22 @@ current_dir = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
 
-# In-memory activity database
-activities = {
-    "Chess Club": {
-        "description": "Learn strategies and compete in chess tournaments",
-        "schedule": "Fridays, 3:30 PM - 5:00 PM",
-        "max_participants": 12,
-        "participants": ["michael@mergington.edu", "daniel@mergington.edu"]
-    },
-    "Programming Class": {
-        "description": "Learn programming fundamentals and build software projects",
-        "schedule": "Tuesdays and Thursdays, 3:30 PM - 4:30 PM",
-        "max_participants": 20,
-        "participants": ["emma@mergington.edu", "sophia@mergington.edu"]
-    },
-    "Gym Class": {
-        "description": "Physical education and sports activities",
-        "schedule": "Mondays, Wednesdays, Fridays, 2:00 PM - 3:00 PM",
-        "max_participants": 30,
-        "participants": ["john@mergington.edu", "olivia@mergington.edu"]
-    },
-    "Soccer Team": {
-        "description": "Join the school soccer team and compete in matches",
-        "schedule": "Tuesdays and Thursdays, 4:00 PM - 5:30 PM",
-        "max_participants": 22,
-        "participants": ["liam@mergington.edu", "noah@mergington.edu"]
-    },
-    "Basketball Team": {
-        "description": "Practice and play basketball with the school team",
-        "schedule": "Wednesdays and Fridays, 3:30 PM - 5:00 PM",
-        "max_participants": 15,
-        "participants": ["ava@mergington.edu", "mia@mergington.edu"]
-    },
-    "Art Club": {
-        "description": "Explore your creativity through painting and drawing",
-        "schedule": "Thursdays, 3:30 PM - 5:00 PM",
-        "max_participants": 15,
-        "participants": ["amelia@mergington.edu", "harper@mergington.edu"]
-    },
-    "Drama Club": {
-        "description": "Act, direct, and produce plays and performances",
-        "schedule": "Mondays and Wednesdays, 4:00 PM - 5:30 PM",
-        "max_participants": 20,
-        "participants": ["ella@mergington.edu", "scarlett@mergington.edu"]
-    },
-    "Math Club": {
-        "description": "Solve challenging problems and participate in math competitions",
-        "schedule": "Tuesdays, 3:30 PM - 4:30 PM",
-        "max_participants": 10,
-        "participants": ["james@mergington.edu", "benjamin@mergington.edu"]
-    },
-    "Debate Team": {
-        "description": "Develop public speaking and argumentation skills",
-        "schedule": "Fridays, 4:00 PM - 5:30 PM",
-        "max_participants": 12,
-        "participants": ["charlotte@mergington.edu", "henry@mergington.edu"]
-    }
-}
+DATA_FILE = current_dir / "school_data.json"
 
+# Load persistent school data from JSON
+def load_school_data() -> Dict[str, Any]:
+    if not DATA_FILE.exists():
+        raise RuntimeError(f"School data file not found: {DATA_FILE}")
+    with DATA_FILE.open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+# Write the current school data back to JSON
+def save_school_data(data: Dict[str, Any]) -> None:
+    with DATA_FILE.open("w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+
+school_data = load_school_data()
+activities = school_data.get("activities", {})
 
 @app.get("/")
 def root():
@@ -86,6 +46,26 @@ def root():
 @app.get("/activities")
 def get_activities():
     return activities
+
+
+@app.get("/students")
+def get_students():
+    return school_data.get("students", {})
+
+
+@app.get("/staff")
+def get_staff():
+    return school_data.get("staff", {})
+
+
+@app.get("/classes")
+def get_classes():
+    return school_data.get("classes", {})
+
+
+@app.get("/subjects")
+def get_subjects():
+    return school_data.get("subjects", {})
 
 
 @app.post("/activities/{activity_name}/signup")
@@ -98,6 +78,13 @@ def signup_for_activity(activity_name: str, email: str):
     # Get the specific activity
     activity = activities[activity_name]
 
+    # Validate student exists
+    if email not in school_data.get("students", {}):
+        raise HTTPException(
+            status_code=404,
+            detail="Student not found"
+        )
+
     # Validate student is not already signed up
     if email in activity["participants"]:
         raise HTTPException(
@@ -105,8 +92,9 @@ def signup_for_activity(activity_name: str, email: str):
             detail="Student is already signed up"
         )
 
-    # Add student
+    # Add student and persist
     activity["participants"].append(email)
+    save_school_data(school_data)
     return {"message": f"Signed up {email} for {activity_name}"}
 
 
@@ -127,6 +115,7 @@ def unregister_from_activity(activity_name: str, email: str):
             detail="Student is not signed up for this activity"
         )
 
-    # Remove student
+    # Remove student and persist
     activity["participants"].remove(email)
+    save_school_data(school_data)
     return {"message": f"Unregistered {email} from {activity_name}"}
